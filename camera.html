@@ -38,7 +38,37 @@ function cameraStartedUI(){$('camera-status').textContent='กล้อง: เ�
 async function startCameraSmart(){if(cameraState==='starting'||cameraState==='running'||busy)return;$('camera-status').textContent='กล้อง: กำลังเปิด...';showResult('<div class="info">กำลังเปิดกล้อง...</div>');$('btn-start').disabled=true;try{if(typeof Html5Qrcode==='undefined')throw new Error('ไม่พบ Html5Qrcode');if(!qr)qr=new Html5Qrcode('scanner');const lastId=localStorage.getItem(LS_KEY_ID);if(lastId){try{await startWithDeviceId(lastId);showResult('<div class="ok">✔ พร้อมสแกน QR</div>');return}catch(e){console.warn('saved camera failed:',e)}}const preferredFacing=localStorage.getItem(LS_KEY_FACING)||'environment';try{await startWithFacing(preferredFacing)}catch(e){const alternate=preferredFacing==='environment'?'user':'environment';await startWithFacing(alternate)}await getCamerasFresh();showResult('<div class="ok">✔ พร้อมสแกน QR</div>')}catch(error){console.error('START CAMERA ERROR:',error);cameraState='idle';$('camera-status').textContent='กล้อง: เปิดไม่สำเร็จ';$('btn-start').disabled=false;$('btn-stop').disabled=true;$('btn-switch').disabled=true;$('permission-warning').style.display='block';showError(error?.message||String(error))}}
 async function switchCamera(){if(cameraState!=='running'||busy)return;try{await getCamerasFresh();if(cameras.length<2){showError('ไม่พบกล้องมากกว่า 1 ตัว');return}if(currentCameraId){const i=cameras.findIndex(c=>c.id===currentCameraId),n=i>=0?(i+1)%cameras.length:0;await startWithDeviceId(cameras[n].id);return}await startWithFacing(currentFacing==='environment'?'user':'environment')}catch(e){showError('สลับกล้องไม่สำเร็จ: '+(e?.message||String(e)))}}
 async function onScanSuccess(decodedText){if(busy||cameraState!=='running')return;busy=true;try{await stopScanner();showResult('<div class="info">กำลังบันทึก...</div>');const res=await callAPI('scan',{payload:decodedText,branchId:BRANCH_ID,deviceId:DEVICE_ID});if(!res)throw new Error('ระบบไม่ส่งผลลัพธ์กลับมา');showResult(res.success?'<div class="ok">✔ '+escapeHtml(res.message||'บันทึกสำเร็จ')+'</div>':'<div class="err">✖ '+escapeHtml(res.message||'ไม่สามารถบันทึกได้')+'</div>');await refreshBoards();setTimeout(async()=>{busy=false;await startCameraSmart()},1200)}catch(e){console.error('SCAN ERROR:',e);showError(e?.message||String(e));busy=false;setTimeout(()=>startCameraSmart(),1200)}}
-async function refreshBoards(){try{const[math,languages]=await Promise.all([callAPI('status',{subject:'MATH'}),callAPI('languages')]);const rows=[];if(math?.success&&Array.isArray(math.students))math.students.forEach(s=>rows.push({...s,subject:'MATH'}));if(languages?.success&&Array.isArray(languages.students))languages.students.forEach(s=>rows.push(s));renderBoard(rows)}catch(e){console.warn('BOARD ERROR:',e);$('board').innerHTML='<div class="empty">โหลดสถานะไม่สำเร็จ</div>'}}
+async function refreshBoards(){
+  try{
+    const [math,languages]=await Promise.all([
+      callAPI('status',{subject:'MATH'}),
+      callAPI('languages')
+    ]);
+
+    const rows=[];
+
+    if(math?.success && Array.isArray(math.data)){
+      math.data.forEach(s=>{
+        rows.push({
+          ...s,
+          subject:'MATH'
+        });
+      });
+    }
+
+    if(languages?.success && Array.isArray(languages.data)){
+      languages.data.forEach(s=>{
+        rows.push(s);
+      });
+    }
+
+    renderBoard(rows);
+
+  }catch(e){
+    console.warn('BOARD ERROR:',e);
+    $('board').innerHTML='<div class="empty">โหลดสถานะไม่สำเร็จ</div>';
+  }
+}
 function renderBoard(rows){if(!rows.length){$('board').innerHTML='<div class="empty">ขณะนี้ไม่มีนักเรียนกำลังเรียน</div>';return}$('board').innerHTML=rows.map(s=>{const m=Number(s.minutes??s.duration_min??0),over=!!s.over||m>=40;return `<div class="student"><div><div class="student-name">${escapeHtml(s.nick_name||s.full_name||'-')}</div><div class="student-meta">${escapeHtml(s.subject||'')}${s.student_id?' · '+escapeHtml(s.student_id):''}</div></div><div class="student-right"><div class="minutes ${over?'over':''}">${m} นาที</div><button class="checkout" onclick="checkoutStudent('${escapeHtml(s.student_id||'')}')">เช็กออก</button></div></div>`}).join('')}
 async function checkoutStudent(studentId){if(!studentId)return;try{const res=await callAPI('checkout',{studentId,branchId:BRANCH_ID,deviceId:DEVICE_ID});showResult(res?.success?'<div class="ok">✔ '+escapeHtml(res.message||'เช็กออกแล้ว')+'</div>':'<div class="err">✖ '+escapeHtml(res?.message||'เช็กออกไม่สำเร็จ')+'</div>');await refreshBoards()}catch(e){showError(e?.message||String(e))}}
 async function init(){$('system-info').textContent='Branch: '+BRANCH_ID+' | Device: '+DEVICE_ID;try{const ping=await callAPI('ping',{branchId:BRANCH_ID,deviceId:DEVICE_ID});if(!ping?.success)showError('เชื่อมต่อ Backend ไม่สำเร็จ')}catch(e){showError('เชื่อมต่อ Backend ไม่สำเร็จ: '+(e?.message||String(e)))}refreshBoards();setInterval(refreshBoards,8000);startCameraSmart()}
