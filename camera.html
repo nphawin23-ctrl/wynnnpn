@@ -158,7 +158,49 @@ async function refreshBoards(){
     $('board').innerHTML='<div class="empty">โหลดสถานะไม่สำเร็จ</div>';
   }
 }
-function renderBoard(rows){if(!rows.length){$('board').innerHTML='<div class="empty">ขณะนี้ไม่มีนักเรียนกำลังเรียน</div>';return}$('board').innerHTML=rows.map(s=>{const m=Number(s.minutes??s.duration_min??0),over=!!s.over||m>=40;return `<div class="student"><div><div class="student-name">${escapeHtml(s.nick_name||s.full_name||'-')}</div><div class="student-meta">${escapeHtml(s.subject||'')}${s.student_id?' · '+escapeHtml(s.student_id):''}</div></div><div class="student-right"><div class="minutes ${over?'over':''}">${m} นาที</div><button class="checkout" onclick="checkoutStudent('${escapeHtml(s.student_id||'')}')">เช็กออก</button></div></div>`}).join('')}
+function renderBoard(rows){
+  if(!rows.length){
+    $('board').innerHTML='<div class="empty">ขณะนี้ไม่มีนักเรียนกำลังเรียน</div>';
+    return;
+  }
+
+  $('board').innerHTML=rows.map(s=>{
+
+    const m=Number(s.minutes??s.duration_min??0);
+    const over=!!s.over||m>=40;
+
+    const studentId=s.studentId||s.student_id||'';
+    const fullName=s.fullName||s.full_name||'-';
+
+    return `
+      <div class="student">
+        <div>
+          <div class="student-name">
+            ${escapeHtml(fullName)}
+          </div>
+
+          <div class="student-meta">
+            ${escapeHtml(s.subject||'')}
+            ${studentId?' · '+escapeHtml(studentId):''}
+          </div>
+        </div>
+
+        <div class="student-right">
+          <div class="minutes ${over?'over':''}">
+            ${m} นาที
+          </div>
+
+          <button
+            class="checkout"
+            onclick="checkoutStudent('${escapeHtml(studentId)}')">
+            เช็กออก
+          </button>
+        </div>
+      </div>
+    `;
+
+  }).join('');
+}
 async function checkoutStudent(studentId){if(!studentId)return;try{const res=await callAPI('checkout',{studentId,branchId:BRANCH_ID,deviceId:DEVICE_ID});showResult(res?.success?'<div class="ok">✔ '+escapeHtml(res.message||'เช็กออกแล้ว')+'</div>':'<div class="err">✖ '+escapeHtml(res?.message||'เช็กออกไม่สำเร็จ')+'</div>');await refreshBoards()}catch(e){showError(e?.message||String(e))}}
 async function init(){$('system-info').textContent='Branch: '+BRANCH_ID+' | Device: '+DEVICE_ID;try{const ping=await callAPI('ping',{branchId:BRANCH_ID,deviceId:DEVICE_ID});if(!ping?.success)showError('เชื่อมต่อ Backend ไม่สำเร็จ')}catch(e){showError('เชื่อมต่อ Backend ไม่สำเร็จ: '+(e?.message||String(e)))}refreshBoards();setInterval(refreshBoards,8000);startCameraSmart()}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!busy&&cameraState==='idle')setTimeout(()=>startCameraSmart(),300)});window.addEventListener('load',init);
