@@ -37,7 +37,96 @@ async function stopScanner(){return serializeCameraOperation(async()=>{if(!qr)re
 function cameraStartedUI(){$('camera-status').textContent='กล้อง: เปิดแล้ว';$('btn-start').disabled=true;$('btn-stop').disabled=false;$('btn-switch').disabled=cameras.length<2;$('permission-warning').style.display='none'}
 async function startCameraSmart(){if(cameraState==='starting'||cameraState==='running'||busy)return;$('camera-status').textContent='กล้อง: กำลังเปิด...';showResult('<div class="info">กำลังเปิดกล้อง...</div>');$('btn-start').disabled=true;try{if(typeof Html5Qrcode==='undefined')throw new Error('ไม่พบ Html5Qrcode');if(!qr)qr=new Html5Qrcode('scanner');const lastId=localStorage.getItem(LS_KEY_ID);if(lastId){try{await startWithDeviceId(lastId);showResult('<div class="ok">✔ พร้อมสแกน QR</div>');return}catch(e){console.warn('saved camera failed:',e)}}const preferredFacing=localStorage.getItem(LS_KEY_FACING)||'environment';try{await startWithFacing(preferredFacing)}catch(e){const alternate=preferredFacing==='environment'?'user':'environment';await startWithFacing(alternate)}await getCamerasFresh();showResult('<div class="ok">✔ พร้อมสแกน QR</div>')}catch(error){console.error('START CAMERA ERROR:',error);cameraState='idle';$('camera-status').textContent='กล้อง: เปิดไม่สำเร็จ';$('btn-start').disabled=false;$('btn-stop').disabled=true;$('btn-switch').disabled=true;$('permission-warning').style.display='block';showError(error?.message||String(error))}}
 async function switchCamera(){if(cameraState!=='running'||busy)return;try{await getCamerasFresh();if(cameras.length<2){showError('ไม่พบกล้องมากกว่า 1 ตัว');return}if(currentCameraId){const i=cameras.findIndex(c=>c.id===currentCameraId),n=i>=0?(i+1)%cameras.length:0;await startWithDeviceId(cameras[n].id);return}await startWithFacing(currentFacing==='environment'?'user':'environment')}catch(e){showError('สลับกล้องไม่สำเร็จ: '+(e?.message||String(e)))}}
-async function onScanSuccess(decodedText){if(busy||cameraState!=='running')return;busy=true;try{await stopScanner();showResult('<div class="info">กำลังบันทึก...</div>');const res=await callAPI('scan',{payload:decodedText,branchId:BRANCH_ID,deviceId:DEVICE_ID});if(!res)throw new Error('ระบบไม่ส่งผลลัพธ์กลับมา');showResult(res.success?'<div class="ok">✔ '+escapeHtml(res.message||'บันทึกสำเร็จ')+'</div>':'<div class="err">✖ '+escapeHtml(res.message||'ไม่สามารถบันทึกได้')+'</div>');await refreshBoards();setTimeout(async()=>{busy=false;await startCameraSmart()},1200)}catch(e){console.error('SCAN ERROR:',e);showError(e?.message||String(e));busy=false;setTimeout(()=>startCameraSmart(),1200)}}
+async function onScanSuccess(decodedText){
+  if(busy||cameraState!=='running')return;
+
+  busy=true;
+
+  try{
+    await stopScanner();
+
+    showResult(
+      '<div class="info">กำลังตรวจสอบ QR และบันทึกข้อมูล...</div>'
+    );
+
+    const res=await callAPI('scan',{
+      payload:decodedText,
+      branchId:BRANCH_ID,
+      deviceId:DEVICE_ID
+    });
+
+    if(!res){
+      throw new Error('ระบบไม่ส่งผลลัพธ์กลับมา');
+    }
+
+    // ===== สแกนสำเร็จ =====
+    if(res.success){
+
+      let message='บันทึกสำเร็จ';
+
+      if(res.direction==='IN'){
+        message='✔ เช็กเข้าเรียนสำเร็จ';
+      }
+      else if(res.direction==='OUT'){
+        message='✔ เช็กออกเรียนสำเร็จ';
+      }
+
+      if(res.fullName){
+        message+=' — '+escapeHtml(res.fullName);
+      }
+
+      if(res.subject){
+        message+=' ('+escapeHtml(res.subject)+')';
+      }
+
+      showResult(
+        '<div class="ok">'+message+'</div>'
+      );
+
+    }
+
+    // ===== สแกนไม่สำเร็จ =====
+    else{
+
+      const errorMessage=
+        res.error ||
+        res.message ||
+        'ไม่สามารถบันทึกได้';
+
+      showResult(
+        '<div class="err">✖ '+
+        escapeHtml(errorMessage)+
+        '</div>'
+      );
+    }
+
+    // อัปเดตสถานะนักเรียน
+    await refreshBoards();
+
+    // เปิดกล้องกลับหลังจาก 1.5 วินาที
+    setTimeout(async()=>{
+      busy=false;
+      await startCameraSmart();
+    },1500);
+
+  }
+  catch(e){
+
+    console.error('SCAN ERROR:',e);
+
+    showError(
+      e?.message ||
+      String(e)
+    );
+
+    busy=false;
+
+    setTimeout(
+      ()=>startCameraSmart(),
+      1500
+    );
+  }
+}
 async function refreshBoards(){
   try{
     const [math,languages]=await Promise.all([
